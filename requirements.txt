@@ -1,0 +1,4 @@
+pyscf==2.15.1
+numpy==2.4.6
+scipy==1.16.3
+pytest==9.2.0
