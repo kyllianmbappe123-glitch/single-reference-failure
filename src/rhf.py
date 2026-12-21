@@ -2,11 +2,14 @@
 import numpy as np
 import scipy.linalg
 
+from src.diis import DIIS                                  # NEW
 
-def rhf(mol, e_conv=1e-10, d_conv=1e-8, max_iter=200, D_init=None, verbose=False):
+
+def rhf(mol, use_diis=True, e_conv=1e-10, d_conv=1e-8, max_iter=200, D_init=None, verbose=False):
     """Run RHF on a PySCF Mole object.
 
-    Returns a dict with: energy, mo_energy, mo_coeff, density, n_iter, converged.
+    Returns a dict with: energy, mo_energy, mo_coeff, density, n_iter, converged,
+    history (energy at each iteration).
     """
     if mol.nelectron % 2 != 0:
         raise ValueError("RHF needs an even number of electrons; use UHF instead.")
@@ -27,12 +30,18 @@ def rhf(mol, e_conv=1e-10, d_conv=1e-8, max_iter=200, D_init=None, verbose=False
     else:
         D = D_init                                       # e.g. previous scan point
 
-    E_old, converged = 0.0, False
+    diis = DIIS() if use_diis else None                  # NEW
+    E_old, converged, history = 0.0, False, []           # NEW: history
     for it in range(1, max_iter + 1):
         J = np.einsum('pqrs,rs->pq', eri, D)
         K = np.einsum('prqs,rs->pq', eri, D)
         F = H + 2 * J - K
         E = np.einsum('pq,pq->', D, H + F) + E_nuc
+        history.append(E)                                # NEW
+
+        if use_diis:                                     # NEW
+            error = F @ D @ S - S @ D @ F               # zero when converged
+            F = diis.extrapolate(F, error)
 
         eps, C, D_new = solve(F)
         dE = abs(E - E_old)
@@ -46,4 +55,4 @@ def rhf(mol, e_conv=1e-10, d_conv=1e-8, max_iter=200, D_init=None, verbose=False
             break
 
     return {"energy": E, "mo_energy": eps, "mo_coeff": C, "density": D,
-            "n_iter": it, "converged": converged}
+            "n_iter": it, "converged": converged, "history": history}
