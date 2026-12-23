@@ -2,7 +2,7 @@
 import numpy as np
 import scipy.linalg
 
-from src.diis import DIIS                                  # NEW
+from src.diis import DIIS
 
 
 def rhf(mol, use_diis=True, e_conv=1e-10, d_conv=1e-8, max_iter=200, D_init=None, verbose=False):
@@ -30,16 +30,16 @@ def rhf(mol, use_diis=True, e_conv=1e-10, d_conv=1e-8, max_iter=200, D_init=None
     else:
         D = D_init                                       # e.g. previous scan point
 
-    diis = DIIS() if use_diis else None                  # NEW
-    E_old, converged, history = 0.0, False, []           # NEW: history
+    diis = DIIS() if use_diis else None
+    E_old, converged, history = 0.0, False, []
     for it in range(1, max_iter + 1):
         J = np.einsum('pqrs,rs->pq', eri, D)
         K = np.einsum('prqs,rs->pq', eri, D)
         F = H + 2 * J - K
         E = np.einsum('pq,pq->', D, H + F) + E_nuc
-        history.append(E)                                # NEW
+        history.append(E)
 
-        if use_diis:                                     # NEW
+        if use_diis:
             error = F @ D @ S - S @ D @ F               # zero when converged
             F = diis.extrapolate(F, error)
 
@@ -53,6 +53,11 @@ def rhf(mol, use_diis=True, e_conv=1e-10, d_conv=1e-8, max_iter=200, D_init=None
         if dE < e_conv and dD < d_conv:
             converged = True
             break
+
+    # Final orbitals from the true Fock matrix of the converged density, not the DIIS mixture:
+    # MP2 and CCSD need exact orbital energies (matters when starting from D_init in a scan)
+    F = H + 2 * np.einsum('pqrs,rs->pq', eri, D) - np.einsum('prqs,rs->pq', eri, D)
+    eps, C, D = solve(F)
 
     return {"energy": E, "mo_energy": eps, "mo_coeff": C, "density": D,
             "n_iter": it, "converged": converged, "history": history}

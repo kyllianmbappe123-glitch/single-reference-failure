@@ -55,3 +55,25 @@ def test_coulson_fischer_point_h2_sto3g():
     """UHF equals RHF at 1.14 A and drops below it by 1.17 A (instability at 1.1535 A)."""
     assert abs(uhf(h2(1.14), break_symmetry=True)['energy'] - rhf(h2(1.14))['energy']) < 1e-8
     assert uhf(h2(1.17), break_symmetry=True)['energy'] < rhf(h2(1.17))['energy'] - 1e-5
+
+
+def test_stretched_water_uhf_breaks_symmetry():
+    """H2O at R(O-H) = 2.0 A: a push from the RHF orbitals finds the broken-symmetry UHF solution
+    that PySCF reaches by following its stability analysis (two broken bonds, <S^2> near 2)."""
+    from src.molecules import water
+    mol = water(2.0)
+    u = uhf(mol, break_symmetry=True, guess_orbitals=rhf(mol)['mo_coeff'])
+
+    mf = scf.UHF(mol)
+    mf.conv_tol = 1e-12
+    mf.max_cycle = 500
+    mf.kernel()
+    for _ in range(6):                                 # follow instabilities down to a stable UHF
+        mo, _, stable, _ = mf.stability(return_status=True)
+        if stable:
+            break
+        mf.kernel(dm0=mf.make_rdm1(mo, mf.mo_occ))
+
+    assert abs(u['energy'] - mf.e_tot) < 1e-8
+    assert abs(u['s2'] - mf.spin_square()[0]) < 1e-6
+    assert u['s2'] > 1.5

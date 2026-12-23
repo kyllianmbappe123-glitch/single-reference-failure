@@ -14,12 +14,15 @@ def spin_contamination(mol, Ca_occ, Cb_occ):
     return sz * (sz + 1) + n_b - np.sum(overlap ** 2)
 
 
-def uhf(mol, use_diis=True, diis_start=4, break_symmetry=False, mix_angle=np.pi / 6,
+def uhf(mol, use_diis=True, diis_start=4, break_symmetry=False, mix_angle=np.pi / 6, guess_orbitals=None,
         e_conv=1e-10, d_conv=1e-8, max_iter=300, D_init=None, verbose=False):
     """Run UHF on a PySCF Mole object.
 
     break_symmetry=True rotates the HOMO and LUMO in opposite directions for alpha and beta
     in the starting guess, so a stretched singlet bond can find the lower, spin-broken solution.
+    guess_orbitals: orbitals to start from (e.g. this geometry's RHF orbitals) instead of the
+    core-Hamiltonian ones. For stretched H2O the core-guess HOMO is a lone pair, so rotating it
+    does not break the O-H bonds; the RHF HOMO/LUMO pair does.
     D_init: optional (Da, Db) starting densities, e.g. from the previous scan point.
     diis_start: plain iterations before DIIS switches on, so a rough guess cannot steer
     DIIS into a higher-energy state (this happens for the OH radical from the core guess).
@@ -40,7 +43,10 @@ def uhf(mol, use_diis=True, diis_start=4, break_symmetry=False, mix_angle=np.pi 
     if D_init is not None:
         Da, Db = D_init
     else:
-        eps, C = scipy.linalg.eigh(H, S)                 # core-Hamiltonian guess, same for both spins
+        if guess_orbitals is None:
+            eps, C = scipy.linalg.eigh(H, S)             # core-Hamiltonian guess, same for both spins
+        else:
+            C = guess_orbitals
         Ca, Cb = C.copy(), C.copy()
         if break_symmetry:
             h, l = n_a - 1, n_a                          # HOMO and LUMO indices
@@ -75,6 +81,11 @@ def uhf(mol, use_diis=True, diis_start=4, break_symmetry=False, mix_angle=np.pi 
         if dE < e_conv and dD < d_conv:
             converged = True
             break
+
+    # Final orbitals from the true Fock matrices of the converged densities, not the DIIS mixture
+    J = np.einsum('pqrs,rs->pq', eri, Da + Db)
+    eps_a, Ca, Da = solve(H + J - np.einsum('prqs,rs->pq', eri, Da), n_a)
+    eps_b, Cb, Db = solve(H + J - np.einsum('prqs,rs->pq', eri, Db), n_b)
 
     s2 = spin_contamination(mol, Ca[:, :n_a], Cb[:, :n_b])
     return {"energy": E, "s2": s2, "mo_energy": (eps_a, eps_b), "mo_coeff": (Ca, Cb),

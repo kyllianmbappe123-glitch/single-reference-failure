@@ -41,3 +41,13 @@ def test_odd_electron_count_raises():
     mol = gto.M(atom='O 0 0 0; H 0 0 0.97', basis='sto-3g', spin=1, verbose=0)
     with pytest.raises(ValueError):
         rhf(mol)
+
+
+def test_orbital_energies_exact_when_starting_from_another_geometry():
+    """Regression test for the scan bug: a start from another geometry's density must not leave
+    DIIS-mixed orbital energies behind (they feed MP2 and CCSD)."""
+    D_prev = rhf(gto.M(atom='H 0 0 0; H 0 0 0.5', basis='sto-3g', verbose=0))['density']
+    mol = gto.M(atom='H 0 0 0; H 0 0 0.6', basis='sto-3g', verbose=0)
+    from_prev = rhf(mol, D_init=D_prev)
+    fresh = rhf(mol)
+    assert np.allclose(from_prev['mo_energy'], fresh['mo_energy'], atol=1e-8)
