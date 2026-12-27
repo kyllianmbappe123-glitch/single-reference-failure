@@ -133,3 +133,50 @@ def plot_diagnostics(scans, path, threshold=1.0):
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     return fig
+
+
+def plot_diagnostics(scans, path, threshold=1.0):
+    """Error growth (top row) and the four diagnostics (rows below) against distance, one column
+    per molecule. Dotted lines mark where each method fails; the diagnostic dot marks where it
+    crosses its literature threshold."""
+    from src.diagnostics import THRESHOLDS, crossing_distance
+    methods = ['RHF', 'MP2', 'CCSD']
+    fig, axes = plt.subplots(5, len(scans), figsize=(5.2 * len(scans), 11), sharex='col',
+                             gridspec_kw={'height_ratios': [1.4, 1, 1, 1, 1]})
+    for j, (title, df) in enumerate(scans.items()):
+        df = add_errors(df)
+        R = df['R']
+        fails = {m: failure_distance(df, m, threshold) for m in methods}
+        top = axes[0, j]
+        top.axhspan(-threshold, threshold, color=GRID, lw=0)
+        for m in methods:
+            top.plot(R, df[f'shift_{m}'], color=COLORS[m], lw=2, label=m)
+        top.set_ylim(-1.5, 8)
+        top.set_title(title, fontsize=11, loc='left')
+        if j == 0:
+            top.set_ylabel('Error growth\n/ kcal mol$^{-1}$')
+            top.legend(frameon=False, fontsize=9, loc='upper left')
+        for i, (col, (label, direction, limit, source)) in enumerate(THRESHOLDS.items(), start=1):
+            ax = axes[i, j]
+            ax.plot(R, df[col], color=INK, lw=2)
+            ax.axhline(limit, color=QUIET, lw=1, ls='--')
+            ax.annotate(f'{limit}, {source}', (R.iloc[0], limit), xytext=(2, 3),
+                        textcoords='offset points', fontsize=8, color=QUIET)
+            r_warn = crossing_distance(df, col, limit, direction)
+            if r_warn is not None:
+                ax.plot(r_warn, df.loc[df['R'] == r_warn, col].iloc[0], 'o', ms=8, color=INK,
+                        mec='white', mew=2, zorder=5)
+            if j == 0:
+                ax.set_ylabel(label, fontsize=9)
+        for ax in axes[:, j]:
+            for m, r in fails.items():
+                if r is not None:
+                    ax.axvline(r, color=COLORS[m], lw=1.5, ls=':')
+            _style(ax)
+        axes[-1, j].set_xlabel('Bond length / Å')
+    fig.suptitle('The diagnostics cross their thresholds only after the methods have failed\n'
+                 'dotted lines: where each method fails (1 kcal/mol);  dots: where a diagnostic warns',
+                 x=0.02, ha='left', fontsize=11)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    return fig
