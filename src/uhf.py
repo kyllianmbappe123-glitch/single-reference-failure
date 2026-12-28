@@ -90,3 +90,17 @@ def uhf(mol, use_diis=True, diis_start=4, break_symmetry=False, mix_angle=np.pi 
     s2 = spin_contamination(mol, Ca[:, :n_a], Cb[:, :n_b])
     return {"energy": E, "s2": s2, "mo_energy": (eps_a, eps_b), "mo_coeff": (Ca, Cb),
             "density": (Da, Db), "n_iter": it, "converged": converged, "history": history}
+
+
+def atomic_spin_guess(mol, atom_spin):
+    """Broken-symmetry start for a homonuclear diatomic: each atom in its high-spin state,
+    spin up on the first atom and spin down on the second (e.g. two quartet N atoms for N2).
+
+    Runs my own uhf() on one isolated atom in the same basis, then places its alpha and beta
+    densities on the two atoms, with the spins swapped on the second one.
+    """
+    from pyscf import gto
+    assert mol.natm == 2 and mol.atom_symbol(0) == mol.atom_symbol(1), 'needs two identical atoms'
+    atom = gto.M(atom=f'{mol.atom_symbol(0)} 0 0 0', basis=mol.basis, spin=atom_spin, verbose=0)
+    Da, Db = uhf(atom)['density']
+    return scipy.linalg.block_diag(Da, Db), scipy.linalg.block_diag(Db, Da)

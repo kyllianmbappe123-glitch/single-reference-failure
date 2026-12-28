@@ -17,12 +17,14 @@ def fci_energy(mol, C):
     return solver.kernel()[0]
 
 
-def scan(build_mol, distances, verbose=True):
+def scan(build_mol, distances, uhf_guess=None, verbose=True):
     """Run RHF, UHF, MP2, CCSD and FCI at each distance, walking outward.
 
     build_mol(R) must return a PySCF Mole. Each point starts RHF and UHF from the previous
     point's densities, so the solutions follow one smooth branch. UHF is also restarted from
     a symmetry-broken guess at every point, and the lower of the two UHF energies is kept.
+    uhf_guess(mol), if given, returns (Da, Db) for one more UHF start. CCSD values from a
+    run that did not converge are stored as NaN.
     """
     rows, D_rhf, D_uhf = [], None, None
     for R in distances:
@@ -35,6 +37,8 @@ def scan(build_mol, distances, verbose=True):
         candidates = [uhf(mol, break_symmetry=True, guess_orbitals=r['mo_coeff'])]
         if D_uhf is not None:
             candidates.append(uhf(mol, D_init=D_uhf))
+        if uhf_guess is not None:
+            candidates.append(uhf(mol, D_init=uhf_guess(mol)))
         u = min((c for c in candidates if c['converged']), key=lambda c: c['energy'],
                 default=candidates[0])
         D_uhf = u['density']
@@ -42,18 +46,19 @@ def scan(build_mol, distances, verbose=True):
         e_mp2 = mp2(mol, r)
         c = ccsd(mol, r)
         e_fci = fci_energy(mol, r['mo_coeff'])
+        ok, nan = c['converged'], float('nan')
 
         n_occ = mol.nelectron // 2
         eps = r['mo_energy']
         rows.append({
             'R': R,
             'E_RHF': r['energy'], 'E_UHF': u['energy'],
-            'E_MP2': r['energy'] + e_mp2, 'E_CCSD': r['energy'] + c['energy'], 'E_FCI': e_fci,
+            'E_MP2': r['energy'] + e_mp2, 'E_CCSD': r['energy'] + c['energy'] if ok else nan, 'E_FCI': e_fci,
             'gap': eps[n_occ] - eps[n_occ - 1],          # HOMO-LUMO gap of RHF, Eh
             'S2_UHF': u['s2'],
-            'T1_diag': c['t1_diagnostic'],
-            'max_T1': float(np.max(np.abs(c['t1']))),
-            'max_T2': c['max_t2'],
+            'T1_diag': c['t1_diagnostic'] if ok else nan,
+            'max_T1': float(np.max(np.abs(c['t1']))) if ok else nan,
+            'max_T2': c['max_t2'] if ok else nan,
             'iter_RHF': r['n_iter'], 'iter_UHF': u['n_iter'], 'iter_CCSD': c['n_iter'],
             'conv_RHF': r['converged'], 'conv_UHF': u['converged'], 'conv_CCSD': c['converged'],
         })

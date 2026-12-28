@@ -88,7 +88,7 @@ def plot_h2o_errors(df, path, threshold=1.0):
     return fig
 
 
-def plot_diagnostics(scans, path, threshold=1.0):
+def plot_diagnostics(scans, path, threshold=1.0, title=None):
     """Error growth (top row) and the four diagnostics (rows below) against distance, one column
     per molecule. Dotted lines mark where each method fails; the diagnostic dot marks where it
     crosses its literature threshold."""
@@ -96,7 +96,7 @@ def plot_diagnostics(scans, path, threshold=1.0):
     methods = ['RHF', 'MP2', 'CCSD']
     fig, axes = plt.subplots(5, len(scans), figsize=(5.2 * len(scans), 11), sharex='col',
                              gridspec_kw={'height_ratios': [1.4, 1, 1, 1, 1]})
-    for j, (title, df) in enumerate(scans.items()):
+    for j, (name, df) in enumerate(scans.items()):
         df = add_errors(df)
         R = df['R']
         fails = {m: failure_distance(df, m, threshold) for m in methods}
@@ -105,7 +105,7 @@ def plot_diagnostics(scans, path, threshold=1.0):
         for m in methods:
             top.plot(R, df[f'shift_{m}'], color=COLORS[m], lw=2, label=m)
         top.set_ylim(-1.5, 8)
-        top.set_title(title, fontsize=11, loc='left')
+        top.set_title(name, fontsize=11, loc='left')
         if j == 0:
             top.set_ylabel('Error growth\n/ kcal mol$^{-1}$')
             top.legend(frameon=False, fontsize=9, loc='upper left')
@@ -127,7 +127,8 @@ def plot_diagnostics(scans, path, threshold=1.0):
                     ax.axvline(r, color=COLORS[m], lw=1.5, ls=':')
             _style(ax)
         axes[-1, j].set_xlabel('Bond length / Å')
-    fig.suptitle('The diagnostics cross their thresholds only after the methods have failed\n'
+    title = title or 'The diagnostics cross their thresholds only after the methods have failed'
+    fig.suptitle(title + '\n'
                  'dotted lines: where each method fails (1 kcal/mol);  dots: where a diagnostic warns',
                  x=0.02, ha='left', fontsize=11)
     fig.tight_layout()
@@ -135,48 +136,32 @@ def plot_diagnostics(scans, path, threshold=1.0):
     return fig
 
 
-def plot_diagnostics(scans, path, threshold=1.0):
-    """Error growth (top row) and the four diagnostics (rows below) against distance, one column
-    per molecule. Dotted lines mark where each method fails; the diagnostic dot marks where it
-    crosses its literature threshold."""
-    from src.diagnostics import THRESHOLDS, crossing_distance
-    methods = ['RHF', 'MP2', 'CCSD']
-    fig, axes = plt.subplots(5, len(scans), figsize=(5.2 * len(scans), 11), sharex='col',
-                             gridspec_kw={'height_ratios': [1.4, 1, 1, 1, 1]})
-    for j, (title, df) in enumerate(scans.items()):
-        df = add_errors(df)
-        R = df['R']
-        fails = {m: failure_distance(df, m, threshold) for m in methods}
-        top = axes[0, j]
-        top.axhspan(-threshold, threshold, color=GRID, lw=0)
-        for m in methods:
-            top.plot(R, df[f'shift_{m}'], color=COLORS[m], lw=2, label=m)
-        top.set_ylim(-1.5, 8)
-        top.set_title(title, fontsize=11, loc='left')
-        if j == 0:
-            top.set_ylabel('Error growth\n/ kcal mol$^{-1}$')
-            top.legend(frameon=False, fontsize=9, loc='upper left')
-        for i, (col, (label, direction, limit, source)) in enumerate(THRESHOLDS.items(), start=1):
-            ax = axes[i, j]
-            ax.plot(R, df[col], color=INK, lw=2)
-            ax.axhline(limit, color=QUIET, lw=1, ls='--')
-            ax.annotate(f'{limit}, {source}', (R.iloc[0], limit), xytext=(2, 3),
-                        textcoords='offset points', fontsize=8, color=QUIET)
-            r_warn = crossing_distance(df, col, limit, direction)
-            if r_warn is not None:
-                ax.plot(r_warn, df.loc[df['R'] == r_warn, col].iloc[0], 'o', ms=8, color=INK,
-                        mec='white', mew=2, zorder=5)
-            if j == 0:
-                ax.set_ylabel(label, fontsize=9)
-        for ax in axes[:, j]:
-            for m, r in fails.items():
-                if r is not None:
-                    ax.axvline(r, color=COLORS[m], lw=1.5, ls=':')
-            _style(ax)
-        axes[-1, j].set_xlabel('Bond length / Å')
-    fig.suptitle('The diagnostics cross their thresholds only after the methods have failed\n'
-                 'dotted lines: where each method fails (1 kcal/mol);  dots: where a diagnostic warns',
-                 x=0.02, ha='left', fontsize=11)
+def plot_n2_curves(df, path):
+    """N2 potential energy curves relative to the FCI minimum. Points where CCSD did not
+    converge are left out and shaded."""
+    ref = df['E_FCI'].min()
+    R = df['R']
+    fig, ax = plt.subplots(figsize=(7.5, 5))
+    bad = R[~df['conv_CCSD']]
+    if len(bad):
+        ax.axvspan(bad.min() - 0.025, R.iloc[-1] + 0.05, color=GRID, lw=0)
+        ax.annotate('CCSD does not converge', (bad.min(), 380), xytext=(4, 0),
+                    textcoords='offset points', fontsize=9, color=QUIET, va='top')
+    ax.plot(R, (df['E_FCI'] - ref) * HARTREE_TO_KCAL, color=COLORS['FCI'], lw=3, alpha=0.6)
+    for m in ['RHF', 'UHF', 'MP2', 'CCSD']:
+        y = (df[f'E_{m}'] - ref) * HARTREE_TO_KCAL
+        ax.plot(R, y, color=COLORS[m], lw=2)
+    ends = {'RHF': (1.45, 330, 'RHF'), 'UHF': (2.6, 175, 'UHF'), 'MP2': (2.2, -120, 'MP2'),
+            'CCSD': (1.93, 45, 'CCSD (below FCI)'), 'FCI': (2.6, 128, 'FCI')}
+    for m, (x, y, text) in ends.items():
+        ax.annotate(text, (x, y), fontsize=10, color=INK)
+    ax.set_ylim(-150, 400)
+    ax.set_xlim(R.iloc[0] - 0.05, R.iloc[-1] + 0.05)
+    ax.set_xlabel('N–N distance / Å')
+    ax.set_ylabel('Energy relative to the FCI minimum / kcal mol$^{-1}$')
+    ax.set_title('Breaking a triple bond: CCSD drops below the exact curve, then stops converging\n'
+                 'N$_2$/STO-3G', fontsize=11, loc='left')
+    _style(ax)
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     return fig

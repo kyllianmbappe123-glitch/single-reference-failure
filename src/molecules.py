@@ -14,3 +14,9 @@ def water(R, basis='6-31g'):
     half = np.deg2rad(104.5 / 2)
     y, z = R * np.sin(half), R * np.cos(half)
     return gto.M(atom=f'O 0 0 0; H 0 {y} {z}; H 0 {-y} {z}', basis=basis, verbose=0)
+
+
+def nitrogen(R, basis='sto-3g'):
+    """N2 with bond length R (Angstrom)."""
+    from pyscf import gto
+    return gto.M(atom=f'N 0 0 0; N 0 0 {R}', basis=basis, verbose=0)
