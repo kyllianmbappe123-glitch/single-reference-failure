@@ -10,6 +10,7 @@ class DIIS:
         self.focks, self.errors = [], []
 
     def extrapolate(self, F, error):
+        """Store F and its error, then return the mix of stored F matrices whose errors cancel best."""
         self.focks.append(F)
         self.errors.append(error)
         if len(self.focks) > self.max_vec:          # keep only the most recent ones
